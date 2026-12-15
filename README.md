@@ -47,7 +47,7 @@ After running the setup command:
 1. Open `chrome://extensions` (or `brave://extensions`) and enable
    **Developer mode**.
 2. Select **Load unpacked** and choose:
-   `~/.config/omarchy/plugins/hat.media/youtube-extension`
+   `~/.config/omarchy/plugins/hat.media/assets/youtube-extension`
 3. Refresh the YouTube Mix tab.
 4. Open an empty workspace and hover the floating card to see the queue.
 

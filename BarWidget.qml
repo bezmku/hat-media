@@ -342,6 +342,7 @@ BarWidget {
           root.title.slice(0, 256), root.artist.slice(0, 256)
         ]
         spotifyQueueProcess.running = true
+        spotifyQueueDeadlineTimer.restart()
         return
       }
       var busName = String(root.activePlayer.dbusName || "")
@@ -468,6 +469,7 @@ BarWidget {
         ]
         queueMessageKey = "queue.starting"
         spotifyActionProcess.running = true
+        spotifyActionDeadlineTimer.restart()
         return
       }
 
@@ -553,10 +555,36 @@ BarWidget {
       interval: 4000
       onTriggered: {
         if (!floating.queueLoading) return
+        if (spotifyQueueProcess.running) return
         floating.queueLoading = false
         floating.queuePendingSignature = ""
         floating.queueMessageKey = MediaModel.isChromiumPlayer(root.activePlayer)
           ? "queue.waitingForYouTube" : "queue.failed"
+      }
+    }
+
+    Timer {
+      id: spotifyQueueDeadlineTimer
+      interval: 22000
+      onTriggered: {
+        if (!spotifyQueueProcess.running) return
+        spotifyQueueProcess.running = false
+        if (floating.queuePendingSignature === floating.spotifyQueueRequestSignature) {
+          floating.finishQueueRequest(false)
+          floating.queueMessageKey = "queue.failed"
+        }
+      }
+    }
+
+    Timer {
+      id: spotifyActionDeadlineTimer
+      interval: 47000
+      onTriggered: {
+        if (!spotifyActionProcess.running) return
+        spotifyActionProcess.running = false
+        floating.queueLoading = false
+        floating.queuePendingSignature = ""
+        floating.queueMessageKey = "queue.playFailed"
       }
     }
 
@@ -616,6 +644,7 @@ BarWidget {
       stdout: StdioCollector { id: spotifyQueueOutput; waitForEnd: true }
       stderr: StdioCollector { id: spotifyQueueError; waitForEnd: true }
       onExited: function(exitCode) {
+        spotifyQueueDeadlineTimer.stop()
         if (!cardHover.hovered || !MediaModel.isSpotifyPlayer(root.activePlayer)) return
         if (floating.currentQueueSignature() !== floating.spotifyQueueRequestSignature) {
           floating.queuePendingSignature = ""
@@ -648,6 +677,7 @@ BarWidget {
       id: spotifyActionProcess
       stderr: StdioCollector { id: spotifyActionError; waitForEnd: true }
       onExited: function(exitCode) {
+        spotifyActionDeadlineTimer.stop()
         if (!cardHover.hovered || !MediaModel.isSpotifyPlayer(root.activePlayer)) return
         if (exitCode === 4) {
           floating.queueLoading = false

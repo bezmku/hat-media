@@ -1,7 +1,9 @@
 import importlib.util
 import os
 from pathlib import Path
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -30,6 +32,53 @@ def spotify_item(uri, title):
 
 
 class SpotifyQueueTests(unittest.TestCase):
+    def test_authorization_callback_connection_is_bounded(self):
+        result = {}
+        deadline = time.monotonic() + 0.1
+        server = spotify.HTTPServer(
+            ("127.0.0.1", 0),
+            spotify.make_handler("expected-state", result, deadline),
+        )
+        server.timeout = 1
+        worker = threading.Thread(target=server.handle_request, daemon=True)
+        worker.start()
+        try:
+            with socket.create_connection(server.server_address) as client:
+                client.sendall(b"GET /callback HTTP/1.1\r\n")
+                worker.join(timeout=1)
+        finally:
+            server.server_close()
+
+        self.assertFalse(worker.is_alive())
+        self.assertNotIn("code", result)
+
+    def test_queue_request_has_an_end_to_end_deadline(self):
+        def slow_request(*args, **kwargs):
+            time.sleep(0.5)
+
+        with patch.object(spotify, "QUEUE_OPERATION_TIMEOUT", 0.05), \
+                patch.object(spotify, "load_credentials", return_value={}), \
+                patch.object(spotify, "ensure_access_token", return_value="token"), \
+                patch.object(spotify, "request_json", side_effect=slow_request):
+            with self.assertRaisesRegex(
+                spotify.OperationDeadlineExceeded, "queue request timed out"
+            ):
+                spotify.queue("Current", "Artist")
+
+    def test_playback_action_has_an_end_to_end_deadline(self):
+        def slow_request(*args, **kwargs):
+            time.sleep(0.5)
+
+        credentials = {"scope": spotify.PLAY_SCOPE}
+        with patch.object(spotify, "PLAY_OPERATION_TIMEOUT", 0.05), \
+                patch.object(spotify, "load_credentials", return_value=credentials), \
+                patch.object(spotify, "ensure_access_token", return_value="token"), \
+                patch.object(spotify, "request_json", side_effect=slow_request):
+            with self.assertRaisesRegex(
+                spotify.OperationDeadlineExceeded, "playback action timed out"
+            ):
+                spotify.play("spotify:track:0000000000000000000001", 0)
+
     def test_selecting_queue_item_advances_existing_queue(self):
         current_uri = "spotify:track:0000000000000000000001"
         first_uri = "spotify:track:0000000000000000000002"
@@ -43,7 +92,7 @@ class SpotifyQueueTests(unittest.TestCase):
         state = {"uri": current_uri, "progress_ms": 5000}
         next_calls = []
 
-        def fake_request(url, data=None, headers=None, method=None):
+        def fake_request(url, data=None, headers=None, method=None, deadline=None):
             if url == spotify.QUEUE_URL:
                 return {
                     "currently_playing": spotify_item(current_uri, "Current"),
@@ -88,7 +137,7 @@ class SpotifyQueueTests(unittest.TestCase):
         wrong_uri = "spotify:track:0000000000000000000003"
         next_calls = []
 
-        def fake_request(url, data=None, headers=None, method=None):
+        def fake_request(url, data=None, headers=None, method=None, deadline=None):
             if url == spotify.QUEUE_URL:
                 return {
                     "currently_playing": spotify_item(current_uri, "Current"),

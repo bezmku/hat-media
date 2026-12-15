@@ -5,9 +5,9 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import secrets
+import signal
 import sys
 import tempfile
 import time
@@ -15,7 +15,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 
 AUTH_URL = "https://accounts.spotify.com/authorize"
@@ -29,6 +31,41 @@ READ_SCOPE = "user-read-playback-state"
 PLAY_SCOPE = "user-modify-playback-state"
 SCOPES = f"{READ_SCOPE} {PLAY_SCOPE}"
 MAX_RESPONSE_SIZE = 131072
+API_REQUEST_TIMEOUT = 10
+AUTHORIZATION_TIMEOUT = 180
+QUEUE_OPERATION_TIMEOUT = 20
+PLAY_OPERATION_TIMEOUT = 45
+CALLBACK_CONNECTION_TIMEOUT = 5
+
+
+class OperationDeadlineExceeded(RuntimeError):
+    pass
+
+
+@contextmanager
+def operation_deadline(seconds, message):
+    started = time.monotonic()
+    deadline = started + seconds
+    previous_handler = signal.getsignal(signal.SIGALRM)
+    previous_timer = signal.getitimer(signal.ITIMER_REAL)
+
+    def handle_timeout(signum, frame):
+        raise OperationDeadlineExceeded(message)
+
+    signal.signal(signal.SIGALRM, handle_timeout)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield deadline
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        if previous_timer[0] > 0:
+            remaining = previous_timer[0] - (time.monotonic() - started)
+            signal.setitimer(
+                signal.ITIMER_REAL,
+                max(0.001, remaining),
+                previous_timer[1],
+            )
 
 
 class NotAuthorized(Exception):
@@ -62,7 +99,14 @@ def credentials_path():
     return state_home / "omarchy" / "hat.media" / "spotify-token.json"
 
 
-def request_json(url, data=None, headers=None, method=None):
+def request_json(url, data=None, headers=None, method=None, deadline=None):
+    timeout = API_REQUEST_TIMEOUT
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise OperationDeadlineExceeded("Spotify operation timed out")
+        timeout = min(timeout, remaining)
+
     request = urllib.request.Request(
         url,
         data=data,
@@ -72,13 +116,15 @@ def request_json(url, data=None, headers=None, method=None):
     allowed_host = urllib.parse.urlsplit(url).hostname
     opener = urllib.request.build_opener(SpotifyRedirectHandler(allowed_host))
     try:
-        with opener.open(request, timeout=10) as response:
+        with opener.open(request, timeout=timeout) as response:
             payload = response.read(MAX_RESPONSE_SIZE + 1)
     except urllib.error.HTTPError as error:
         raise SpotifyRequestError(error.code) from None
     except urllib.error.URLError:
         raise RuntimeError("Spotify request failed because of a network or TLS error") from None
 
+    if deadline is not None and time.monotonic() >= deadline:
+        raise OperationDeadlineExceeded("Spotify operation timed out")
     if len(payload) > MAX_RESPONSE_SIZE:
         raise RuntimeError("Spotify response exceeded the size limit")
     if not payload:
@@ -154,16 +200,17 @@ def expires_at(token):
     return int(time.time()) + expires_in
 
 
-def token_request(fields):
+def token_request(fields, deadline=None):
     data = urllib.parse.urlencode(fields).encode("ascii")
     return request_json(
         TOKEN_URL,
         data=data,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
+        deadline=deadline,
     )
 
 
-def ensure_access_token(credentials):
+def ensure_access_token(credentials, deadline=None):
     if credentials["expires_at"] > int(time.time()) + 60:
         return credentials["access_token"]
 
@@ -171,7 +218,7 @@ def ensure_access_token(credentials):
         "grant_type": "refresh_token",
         "refresh_token": credentials["refresh_token"],
         "client_id": credentials["client_id"],
-    })
+    }, deadline=deadline)
     access_token = token.get("access_token")
     if not isinstance(access_token, str) or not access_token or len(access_token) > 8192:
         raise RuntimeError("Spotify did not return a refreshed access token")
@@ -272,8 +319,19 @@ def queue_for_current_track(response, current_title, current_artist):
     return tracks
 
 
-def make_handler(expected_state, result):
+def make_handler(expected_state, result, deadline):
     class CallbackHandler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            remaining = max(0.1, deadline - time.monotonic())
+            self.connection.settimeout(min(CALLBACK_CONNECTION_TIMEOUT, remaining))
+
+        def handle(self):
+            try:
+                super().handle()
+            except TimeoutError:
+                return
+
         def do_GET(self):
             parsed = urllib.parse.urlsplit(self.path)
             if parsed.path != REDIRECT_PATH:
@@ -322,7 +380,8 @@ def authorize(client_id=None):
     state = secrets.token_urlsafe(32)
     result = {}
 
-    server = HTTPServer(("127.0.0.1", 0), make_handler(state, result))
+    deadline = time.monotonic() + AUTHORIZATION_TIMEOUT
+    server = HTTPServer(("127.0.0.1", 0), make_handler(state, result, deadline))
     server.timeout = 1
     redirect_uri = f"http://127.0.0.1:{server.server_port}{REDIRECT_PATH}"
     parameters = urllib.parse.urlencode({
@@ -336,31 +395,33 @@ def authorize(client_id=None):
     })
     authorization_url = f"{AUTH_URL}?{parameters}"
 
-    print("Opening Spotify authorization in your browser.")
-    if not webbrowser.open(authorization_url):
-        print("Open this URL to authorize the widget:")
-        print(authorization_url)
-    print("Waiting for Spotify authorization...")
-
-    deadline = time.monotonic() + 180
     try:
-        while not result.get("done") and time.monotonic() < deadline:
-            server.handle_request()
+        with operation_deadline(AUTHORIZATION_TIMEOUT, "Spotify authorization timed out"):
+            print("Opening Spotify authorization in your browser.")
+            if not webbrowser.open(authorization_url):
+                print("Open this URL to authorize the widget:")
+                print(authorization_url)
+            print("Waiting for Spotify authorization...")
+
+            while not result.get("done") and time.monotonic() < deadline:
+                server.timeout = min(1, max(0.01, deadline - time.monotonic()))
+                server.handle_request()
+
+            if "error" in result:
+                raise RuntimeError(result["error"])
+            if not result.get("code"):
+                raise RuntimeError("Spotify authorization timed out")
+
+            token = token_request({
+                "grant_type": "authorization_code",
+                "code": result["code"],
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "code_verifier": verifier,
+            }, deadline=deadline)
     finally:
         server.server_close()
 
-    if "error" in result:
-        raise RuntimeError(result["error"])
-    if not result.get("code"):
-        raise RuntimeError("Spotify authorization timed out")
-
-    token = token_request({
-        "grant_type": "authorization_code",
-        "code": result["code"],
-        "redirect_uri": redirect_uri,
-        "client_id": client_id,
-        "code_verifier": verifier,
-    })
     access_token = token.get("access_token")
     refresh_token = token.get("refresh_token")
     scopes = token.get("scope", "")
@@ -400,21 +461,24 @@ def setup_spotify():
 
 
 def queue(current_title, current_artist):
-    credentials = load_credentials()
-    access_token = ensure_access_token(credentials)
-    response = request_json(
-        QUEUE_URL,
-        headers={"Authorization": f"Bearer {access_token}"},
-    )
-    print(json.dumps({
-        "tracks": queue_for_current_track(response, current_title, current_artist)
-    }, ensure_ascii=False, separators=(",", ":")))
+    with operation_deadline(QUEUE_OPERATION_TIMEOUT, "Spotify queue request timed out") as deadline:
+        credentials = load_credentials()
+        access_token = ensure_access_token(credentials, deadline=deadline)
+        response = request_json(
+            QUEUE_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            deadline=deadline,
+        )
+        print(json.dumps({
+            "tracks": queue_for_current_track(response, current_title, current_artist)
+        }, ensure_ascii=False, separators=(",", ":")))
 
 
-def currently_playing(access_token):
+def currently_playing(access_token, deadline=None):
     response = request_json(
         CURRENTLY_PLAYING_URL,
         headers={"Authorization": f"Bearer {access_token}"},
+        deadline=deadline,
     )
     item = response.get("item")
     uri = item.get("uri") if isinstance(item, dict) else None
@@ -429,16 +493,16 @@ def currently_playing(access_token):
     return {"uri": uri, "progress_ms": progress_ms}
 
 
-def wait_for_track(access_token, expected_uri, previous_uri, previous_progress):
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        state = currently_playing(access_token)
+def wait_for_track(access_token, expected_uri, previous_uri, previous_progress, deadline):
+    track_deadline = min(time.monotonic() + 15, deadline)
+    while time.monotonic() < track_deadline:
+        state = currently_playing(access_token, deadline=deadline)
         if state["uri"] == expected_uri:
             if expected_uri != previous_uri:
                 return state
             if previous_progress >= 1000 and state["progress_ms"] < previous_progress - 500:
                 return state
-        time.sleep(0.25)
+        time.sleep(min(0.25, max(0, track_deadline - time.monotonic())))
     raise RuntimeError("Spotify did not advance to the selected queue item")
 
 
@@ -448,47 +512,54 @@ def play(uri, queue_index):
     if queue_index < 0 or queue_index > 2:
         raise RuntimeError("Spotify queue index is out of range")
 
-    credentials = load_credentials()
-    if PLAY_SCOPE not in credentials["scope"].split():
-        raise PermissionRequired("Spotify playback permission is missing; reauthorize the widget")
+    with operation_deadline(PLAY_OPERATION_TIMEOUT, "Spotify playback action timed out") as deadline:
+        credentials = load_credentials()
+        if PLAY_SCOPE not in credentials["scope"].split():
+            raise PermissionRequired("Spotify playback permission is missing; reauthorize the widget")
 
-    access_token = ensure_access_token(credentials)
-    authorization = {"Authorization": f"Bearer {access_token}"}
-    queue_response = request_json(QUEUE_URL, headers=authorization)
-    current_summary = item_summary(queue_response.get("currently_playing"))
-    queue_items = queue_response.get("queue")
-    if not current_summary or not isinstance(queue_items, list):
-        raise RuntimeError("Spotify returned no active queue")
-    if queue_index >= len(queue_items):
-        raise RuntimeError("Spotify's queue changed; wait for the next track and try again")
+        access_token = ensure_access_token(credentials, deadline=deadline)
+        authorization = {"Authorization": f"Bearer {access_token}"}
+        queue_response = request_json(QUEUE_URL, headers=authorization, deadline=deadline)
+        current_summary = item_summary(queue_response.get("currently_playing"))
+        queue_items = queue_response.get("queue")
+        if not current_summary or not isinstance(queue_items, list):
+            raise RuntimeError("Spotify returned no active queue")
+        if queue_index >= len(queue_items):
+            raise RuntimeError("Spotify's queue changed; wait for the next track and try again")
 
-    selected = item_summary(queue_items[queue_index])
-    if not selected or selected["uri"] != uri:
-        raise RuntimeError("Spotify's queue changed; wait for the next track and try again")
+        selected = item_summary(queue_items[queue_index])
+        if not selected or selected["uri"] != uri:
+            raise RuntimeError("Spotify's queue changed; wait for the next track and try again")
 
-    state = currently_playing(access_token)
-    if state["uri"] != current_summary["uri"]:
-        raise RuntimeError("Spotify's current track changed; try selecting the queue item again")
+        state = currently_playing(access_token, deadline=deadline)
+        if state["uri"] != current_summary["uri"]:
+            raise RuntimeError("Spotify's current track changed; try selecting the queue item again")
 
-    for next_item in queue_items[:queue_index + 1]:
-        target = item_summary(next_item)
-        if not target or not target["uri"]:
-            raise RuntimeError("Spotify returned an invalid item in its queue")
+        for next_item in queue_items[:queue_index + 1]:
+            target = item_summary(next_item)
+            if not target or not target["uri"]:
+                raise RuntimeError("Spotify returned an invalid item in its queue")
 
-        if target["uri"] == state["uri"] and 0 <= state["progress_ms"] < 1000:
-            progress_deadline = time.monotonic() + 3
-            while time.monotonic() < progress_deadline and state["progress_ms"] < 1000:
-                time.sleep(0.25)
-                state = currently_playing(access_token)
-                if state["uri"] != target["uri"]:
-                    raise RuntimeError("Spotify's queue changed during playback")
-            if state["progress_ms"] < 1000:
-                raise RuntimeError("Spotify playback is paused; resume it before selecting a queue item")
+            if target["uri"] == state["uri"] and 0 <= state["progress_ms"] < 1000:
+                progress_deadline = min(time.monotonic() + 3, deadline)
+                while time.monotonic() < progress_deadline and state["progress_ms"] < 1000:
+                    time.sleep(min(0.25, max(0, progress_deadline - time.monotonic())))
+                    state = currently_playing(access_token, deadline=deadline)
+                    if state["uri"] != target["uri"]:
+                        raise RuntimeError("Spotify's queue changed during playback")
+                if state["progress_ms"] < 1000:
+                    raise RuntimeError("Spotify playback is paused; resume it before selecting a queue item")
 
-        previous_uri = state["uri"]
-        previous_progress = state["progress_ms"]
-        request_json(NEXT_URL, headers=authorization, method="POST")
-        state = wait_for_track(access_token, target["uri"], previous_uri, previous_progress)
+            previous_uri = state["uri"]
+            previous_progress = state["progress_ms"]
+            request_json(NEXT_URL, headers=authorization, method="POST", deadline=deadline)
+            state = wait_for_track(
+                access_token,
+                target["uri"],
+                previous_uri,
+                previous_progress,
+                deadline,
+            )
 
 
 class PermissionRequired(Exception):

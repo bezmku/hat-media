@@ -14,7 +14,7 @@ import tempfile
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 HOST_SCRIPT = PLUGIN_DIR / "youtube_queue_host.py"
-EXTENSION_DIR = PLUGIN_DIR / "youtube-extension"
+EXTENSION_DIR = PLUGIN_DIR / "assets" / "youtube-extension"
 HOST_NAME = "hat.media.youtube_queue"
 BROWSER_PROFILES = (
     ("Chromium", "chromium", ("chromium", "chromium-browser")),
