@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Omarchy Media Queue",
+  "version": "1.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxD25jlt6JsBWiYIe2HBczR6FFeJf8mgpKO0JIvDDp36l/jKAAPVFIIno2Uhsfmxtb9x5FPXGy0aFg/xPc+z1tLpcaOww/yC28XQZMHdPddxGSBM4/c9FoiteVO8gYKFhnu71xnqT4K1E7Ej3UKj4ufHs6EDlbP0PT3gEcpVSCSEXtFTaZH48a5mXQh6XaOJfZS3mqNtvGPUTzh+QgWK+nxsO/2/2Ju/eje6CvIxY9FzOpH0z4ifLEyazEGIVu7CNu+aEJfIjPOXAmv7KmDI38dJ1u+A97fgXXoAmYCo3yQFxQcHnVsp1fcu/Tq7AnLMCAicZKVH1olRMQTIXZBKG3wIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

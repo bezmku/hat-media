@@ -1,0 +1,17 @@
+{
+  "tooltip.showMedia": "Show media widget · right-click for floating player",
+  "tooltip.mediaControls": "Media controls · right-click for floating player",
+  "queue.upNext": "Up next",
+  "queue.trackCount": {
+    "one": "%1 track",
+    "other": "%1 tracks"
+  },
+  "queue.loading": "Checking the queue…",
+  "queue.starting": "Starting selected track…",
+  "queue.empty": "No upcoming tracks",
+  "queue.failed": "Couldn't load the queue",
+  "queue.waitingForYouTube": "Waiting for YouTube playlist data",
+  "queue.spotifyUnauthorized": "Authorize Spotify to see its queue",
+  "queue.spotifyPlayPermission": "Reauthorize Spotify to play a selection",
+  "queue.playFailed": "Couldn't start this track"
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "hat.media",
+  "name": "My Media",
+  "version": "1.4.0",
+  "author": "bezmku",
+  "description": "A floating, draggable media widget with Spotify and YouTube Mix queue previews",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "My Media",
+    "description": "Media controls with a floating playback queue preview",
+    "category": "Media",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.media"
+  }
+}
