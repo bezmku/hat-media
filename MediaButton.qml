@@ -1,6 +1,6 @@
 import QtQuick
 import qs.Ui
-import qs.Commons
+import qs.Commons as Commons
 
 Item {
   id: btn
@@ -25,8 +25,8 @@ Item {
     anchors.fill: parent
     radius: height / 2
     color: mouse.containsMouse
-      ? Util.alpha(Color.accent, 0.40)
-      : (btn.prominent ? Util.alpha(Color.accent, 0.30) : "transparent")
+      ? Util.alpha(Commons.Color.accent, 0.40)
+      : (btn.prominent ? Util.alpha(Commons.Color.accent, 0.30) : "transparent")
     opacity: btn.revealed ? (mouse.containsMouse || btn.prominent ? 1 : 0.75) : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
     Behavior on color { ColorAnimation { duration: Style.duration(120) } }
