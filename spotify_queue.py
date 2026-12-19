@@ -34,8 +34,9 @@ MAX_RESPONSE_SIZE = 131072
 API_REQUEST_TIMEOUT = 10
 AUTHORIZATION_TIMEOUT = 180
 QUEUE_OPERATION_TIMEOUT = 20
-PLAY_OPERATION_TIMEOUT = 45
+PLAY_OPERATION_TIMEOUT = 60
 CALLBACK_CONNECTION_TIMEOUT = 5
+NEXT_REQUEST_INTERVAL = 1.2
 
 
 class OperationDeadlineExceeded(RuntimeError):
@@ -99,7 +100,7 @@ def credentials_path():
     return state_home / "omarchy" / "hat.media" / "spotify-token.json"
 
 
-def request_json(url, data=None, headers=None, method=None, deadline=None):
+def request_json(url, data=None, headers=None, method=None, deadline=None, expect_json=True):
     timeout = API_REQUEST_TIMEOUT
     if deadline is not None:
         remaining = deadline - time.monotonic()
@@ -127,7 +128,9 @@ def request_json(url, data=None, headers=None, method=None, deadline=None):
         raise OperationDeadlineExceeded("Spotify operation timed out")
     if len(payload) > MAX_RESPONSE_SIZE:
         raise RuntimeError("Spotify response exceeded the size limit")
-    if not payload:
+    if not payload or not expect_json:
+        # Spotify control endpoints sometimes return a non-JSON body even when
+        # the command succeeds, so their body is ignored.
         return {}
     try:
         result = json.loads(payload.decode("utf-8"))
@@ -310,9 +313,10 @@ def queue_for_current_track(response, current_title, current_artist):
     if not isinstance(queue, list):
         return []
     tracks = []
-    for item in queue:
+    for queue_index, item in enumerate(queue):
         summary = item_summary(item)
         if summary:
+            summary["queueIndex"] = queue_index
             tracks.append(summary)
         if len(tracks) == 3:
             break
@@ -367,6 +371,10 @@ def make_handler(expected_state, result, deadline):
     return CallbackHandler
 
 
+class ReusableHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+
 def authorize(client_id=None):
     if not client_id:
         client_id = load_credentials()["client_id"]
@@ -380,10 +388,20 @@ def authorize(client_id=None):
     state = secrets.token_urlsafe(32)
     result = {}
 
+    parsed_redirect = urllib.parse.urlsplit(REGISTERED_REDIRECT_URI)
+    redirect_host = parsed_redirect.hostname or "127.0.0.1"
+    redirect_port = parsed_redirect.port or 8765
     deadline = time.monotonic() + AUTHORIZATION_TIMEOUT
-    server = HTTPServer(("127.0.0.1", 0), make_handler(state, result, deadline))
+    try:
+        server = ReusableHTTPServer(
+            (redirect_host, redirect_port), make_handler(state, result, deadline)
+        )
+    except OSError as error:
+        raise RuntimeError(
+            f"Could not listen on {redirect_host}:{redirect_port} for Spotify callback: {error}"
+        ) from None
     server.timeout = 1
-    redirect_uri = f"http://127.0.0.1:{server.server_port}{REDIRECT_PATH}"
+    redirect_uri = f"http://{redirect_host}:{server.server_port}{REDIRECT_PATH}"
     parameters = urllib.parse.urlencode({
         "client_id": client_id,
         "response_type": "code",
@@ -535,6 +553,7 @@ def play(uri, queue_index):
         if state["uri"] != current_summary["uri"]:
             raise RuntimeError("Spotify's current track changed; try selecting the queue item again")
 
+        last_next_at = None
         for next_item in queue_items[:queue_index + 1]:
             target = item_summary(next_item)
             if not target or not target["uri"]:
@@ -552,7 +571,18 @@ def play(uri, queue_index):
 
             previous_uri = state["uri"]
             previous_progress = state["progress_ms"]
-            request_json(NEXT_URL, headers=authorization, method="POST", deadline=deadline)
+            if last_next_at is not None:
+                delay = NEXT_REQUEST_INTERVAL - (time.monotonic() - last_next_at)
+                if delay > 0:
+                    time.sleep(delay)
+            request_json(
+                NEXT_URL,
+                headers=authorization,
+                method="POST",
+                deadline=deadline,
+                expect_json=False,
+            )
+            last_next_at = time.monotonic()
             state = wait_for_track(
                 access_token,
                 target["uri"],

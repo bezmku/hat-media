@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Ui
+import qs.Commons
 import qs.Commons as Commons
 
 Item {
@@ -25,22 +26,23 @@ Item {
     anchors.fill: parent
     radius: height / 2
     color: mouse.containsMouse
-      ? Util.alpha(Commons.Color.accent, 0.40)
-      : (btn.prominent ? Util.alpha(Commons.Color.accent, 0.30) : "transparent")
-    opacity: btn.revealed ? (mouse.containsMouse || btn.prominent ? 1 : 0.75) : 0
-    Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      ? Util.alpha(Commons.Color.accent, 0.36)
+      : (btn.prominent ? Util.alpha(Commons.Color.accent, 0.24) : "transparent")
+    opacity: btn.revealed ? (mouse.containsMouse || btn.prominent ? 1 : 0.78) : 0
+    Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
   }
 
   Text {
     anchors.centerIn: parent
+    textFormat: Text.PlainText
     text: btn.glyphText
     color: mouse.containsMouse || btn.prominent ? btn.iconColor : btn.dimColor
     font.family: btn.fontFamily
     font.pixelSize: btn.fontPixelSize
-    opacity: btn.revealed ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    opacity: btn.revealed ? (btn.canAct ? 1 : 0.42) : 0
+    Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
   }
 
   MouseArea {

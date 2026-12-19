@@ -8,7 +8,9 @@ right-clicking the bar widget.
 The floating card includes animated playback visuals, album/video artwork, and
 an interactive preview of the next three queue items for supported players.
 Selecting an item keeps the source queue context: Spotify advances through its
-current queue, and YouTube opens the selected item in its original Mix.
+current queue, and YouTube opens the selected item in its original Mix. Lyrics
+come from player metadata when available; otherwise the widget fetches them from
+[LRCLIB](https://lrclib.net) (no account needed) when you open the lyrics panel.
 
 ## Requirements
 
@@ -50,6 +52,11 @@ After running the setup command:
    `~/.config/omarchy/plugins/hat.media/assets/youtube-extension`
 3. Refresh the YouTube Mix tab.
 4. Open an empty workspace and hover the floating card to see the queue.
+
+The extension supports `youtube.com`, `www.youtube.com`, and `music.youtube.com`,
+including YouTube opened by Omarchy's `Super+Y` web-app shortcut. After changing
+the extension files, reload it from `chrome://extensions` and refresh the web-app
+window.
 
 The extension reads the visible YouTube playlist locally. It sends a bounded
 snapshot to the local native host only when the current video changes. No
@@ -95,12 +102,15 @@ Premium and an active Spotify playback device.
 ## Use the widget
 
 - **Empty workspace:** the floating card appears automatically.
-- **Right-click the bar widget:** toggle the floating card over windows.
-- **Drag the card:** grab its header. Its default position is inset from the
-  top-right corner.
+- **Right-click the bar widget:** toggle the floating card over windows (or bind `omarchy-shell media toggleFloating`).
+- **Middle-click the bar widget:** cycle the active media player.
+- **Scroll on the bar widget or volume pill:** adjust the active player's stream volume.
+- **Drag the card:** grab its header (double-click the header grip to reset its position). Its position and lyrics visibility persist across reloads.
+- **Source pill:** click the player badge in the card header to switch between active players.
+- **Progress bar & synced lyrics:** drag the progress bar or click a synced lyric line to seek when supported by the player.
 - **Hover the card:** expand the current player's queue.
-- **Select a queue item:** play it in Spotify's existing queue or open it in
-  the YouTube Mix playlist.
+- **Lyrics button:** show lyrics from the player, or fetch from LRCLIB if the
+  player doesn't expose them. Hover the lyrics header to adjust/save per-track timing offsets or cycle alternate LRCLIB matches.
 - **Hide button:** hide the widget; use its bar icon to show it again.
 
 Spotify's queue is fetched once per track and again only when the current track

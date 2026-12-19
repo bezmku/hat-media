@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hat.media",
   "name": "My Media",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "bezmku",
   "description": "A floating, draggable media widget with Spotify and YouTube Mix queue previews",
   "kinds": [

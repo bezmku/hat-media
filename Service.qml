@@ -16,6 +16,16 @@ Item {
   property var pendingTrackOsd: null
   property int playSerial: 0
   property bool hiddenByUser: false
+  property bool floatingForcedByUser: false
+
+  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME")
+    || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy/hat.media"
+  property bool storeReady: false
+  property bool uiStateLoaded: false
+  property bool cardPositioned: false
+  property real cardX: 0
+  property real cardY: 0
+  property bool lyricsShown: true
 
   readonly property bool workspaceHasWindow: ToplevelManager.activeToplevel !== null
 
@@ -50,6 +60,138 @@ Item {
   function toggleWidget() {
     if (hiddenByUser) showWidget()
     else hideWidget()
+  }
+
+  function showFloating() {
+    if (hiddenByUser) showWidget()
+    floatingForcedByUser = true
+  }
+
+  function hideFloating() {
+    floatingForcedByUser = false
+  }
+
+  function toggleFloating() {
+    if (floatingForcedByUser) hideFloating()
+    else showFloating()
+  }
+
+  function setCardPosition(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    cardPositioned = true
+    cardX = Math.max(0, Math.round(x))
+    cardY = Math.max(0, Math.round(y))
+    scheduleSaveUiState()
+  }
+
+  function resetCardPosition() {
+    cardPositioned = false
+    cardX = 0
+    cardY = 0
+    scheduleSaveUiState()
+  }
+
+  function setLyricsShown(shown) {
+    lyricsShown = !!shown
+    scheduleSaveUiState()
+  }
+
+  function loadUiState(raw) {
+    uiStateLoaded = true
+    var text = String(raw || "").trim()
+    if (!text) return
+    try {
+      var data = JSON.parse(text)
+      if (!data || typeof data !== "object" || Array.isArray(data)) return
+      if (typeof data.cardPositioned === "boolean") cardPositioned = data.cardPositioned
+      if (Number.isFinite(Number(data.cardX)) && Number(data.cardX) >= 0) cardX = Number(data.cardX)
+      if (Number.isFinite(Number(data.cardY)) && Number(data.cardY) >= 0) cardY = Number(data.cardY)
+      if (typeof data.lyricsShown === "boolean") lyricsShown = data.lyricsShown
+    } catch (e) {
+      // Ignore corrupt UI state file and fall back to defaults.
+    }
+  }
+
+  function flushUiState() {
+    if (!storeReady) return
+    uiStateFile.setText(JSON.stringify({
+      version: 1,
+      cardPositioned: cardPositioned,
+      cardX: cardX,
+      cardY: cardY,
+      lyricsShown: lyricsShown
+    }) + "\n")
+  }
+
+  function scheduleSaveUiState() {
+    if (storeReady) saveUiStateTimer.restart()
+  }
+
+  function seekTo(seconds) {
+    var p = activePlayer
+    if (!p || !p.canSeek) return false
+    var target = Number(seconds)
+    if (!Number.isFinite(target) || target < 0) return false
+    var rawPos = p.position !== undefined ? p.position : p.trackPosition
+    var rawLen = p.length !== undefined ? p.length : p.trackLength
+    var current = MediaModel.mprisSeconds(rawPos, rawLen)
+    p.seek(target - current)
+    return true
+  }
+
+  function toggleShuffle() {
+    var p = activePlayer
+    if (!p || !p.shuffleSupported) return false
+    p.shuffle = !p.shuffle
+    return true
+  }
+
+  function cycleLoop() {
+    var p = activePlayer
+    if (!p || !p.loopSupported) return false
+    if (p.loopState === MprisLoopState.None) p.loopState = MprisLoopState.Playlist
+    else if (p.loopState === MprisLoopState.Playlist) p.loopState = MprisLoopState.Track
+    else p.loopState = MprisLoopState.None
+    return true
+  }
+
+  function setStreamVolume(value) {
+    var clamped = MediaModel.clampVolume(value)
+    var stream = activePlayer ? playbackStreamForPlayer(activePlayer) : null
+    if (stream && stream.audio) {
+      stream.audio.volume = clamped
+      if (clamped > 0 && stream.audio.muted) stream.audio.muted = false
+      return true
+    }
+    if (activePlayer && activePlayer.volumeSupported) {
+      activePlayer.volume = clamped
+      return true
+    }
+    return false
+  }
+
+  function adjustStreamVolume(delta) {
+    var stream = activePlayer ? playbackStreamForPlayer(activePlayer) : null
+    if (stream && stream.audio) {
+      return setStreamVolume(Number(stream.audio.volume || 0) + Number(delta || 0))
+    }
+    if (activePlayer && activePlayer.volumeSupported) {
+      return setStreamVolume(Number(activePlayer.volume || 0) + Number(delta || 0))
+    }
+    return false
+  }
+
+  function toggleStreamMute() {
+    var stream = activePlayer ? playbackStreamForPlayer(activePlayer) : null
+    if (stream && stream.audio) {
+      stream.audio.muted = !stream.audio.muted
+      return true
+    }
+    if (activePlayer && activePlayer.volumeSupported) {
+      activePlayer.volume = activePlayer.volume > 0 ? 0 : 1
+      return true
+    }
+    return false
   }
 
   function isProxyPlayer(player) {
@@ -456,8 +598,41 @@ Item {
   // syncPlayingOrder only depends on the set of players and each player's
   // isPlaying state: onPlayersChanged covers players appearing/disappearing,
   // and the Instantiator wires isPlayingChanged for each live player.
-  Component.onCompleted: root.syncPlayingOrder()
+  Component.onCompleted: {
+    root.syncPlayingOrder()
+    storePrepare.running = true
+  }
+  Component.onDestruction: flushUiState()
   onPlayersChanged: root.syncPlayingOrder()
+
+  Process {
+    id: storePrepare
+    command: ["bash", "-c",
+      "umask 077\n" +
+      "dir=$1\n" +
+      "mkdir -p -- \"$dir\" && chmod 700 -- \"$dir\" || exit 1\n" +
+      "file=$dir/ui-state.json\n" +
+      "if [[ -L $file ]]; then rm -f -- \"$file\"; fi\n" +
+      "if [[ -f $file ]]; then chmod 600 -- \"$file\"; elif [[ ! -e $file ]]; then : >\"$file\"; fi\n",
+      "hat-media-state", root.stateDir]
+    onExited: function(code) { root.storeReady = code === 0 }
+  }
+
+  FileView {
+    id: uiStateFile
+    path: root.storeReady ? root.stateDir + "/ui-state.json" : ""
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.loadUiState(text())
+    onLoadFailed: root.loadUiState("")
+  }
+
+  Timer {
+    id: saveUiStateTimer
+    interval: 250
+    repeat: false
+    onTriggered: root.flushUiState()
+  }
 
   Instantiator {
     model: root.players
@@ -484,6 +659,7 @@ Item {
       hasMedia: root.hasMedia,
       workspaceHasWindow: root.workspaceHasWindow,
       hiddenByUser: root.hiddenByUser,
+      floatingForcedByUser: root.floatingForcedByUser,
       playing: p ? !!p.isPlaying : false,
       identity: p ? (p.identity || "") : "",
       desktopEntry: p ? (p.desktopEntry || "") : "",
@@ -557,6 +733,21 @@ Item {
     function toggle(): string {
       root.toggleWidget()
       return root.hiddenByUser ? "hidden" : "shown"
+    }
+
+    function showFloating(): string {
+      root.showFloating()
+      return "shown"
+    }
+
+    function hideFloating(): string {
+      root.hideFloating()
+      return "hidden"
+    }
+
+    function toggleFloating(): string {
+      root.toggleFloating()
+      return root.floatingForcedByUser ? "shown" : "hidden"
     }
   }
 }
