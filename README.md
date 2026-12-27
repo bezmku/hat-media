@@ -3,7 +3,8 @@
 A media widget for the Omarchy shell. It keeps playback controls in the bar
 when the active workspace has a window, and shows a draggable floating card
 when the workspace is empty. The card can also be toggled over open windows by
-right-clicking the bar widget.
+right-clicking the bar widget. When shown over windows, it moves to the top
+center of the window that just lost focus as you switch between windows.
 
 The floating card includes animated playback visuals, album/video artwork, and
 an interactive preview of the next three queue items for supported players.

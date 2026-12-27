@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
@@ -384,11 +385,17 @@ BarWidget {
   OverlayWindow {
     id: floating
     shown: windowOpen
+    screen: cardScreen
     shownKeyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "hat-media-floating"
     mask: Region { item: root.floatingVisible ? card : null }
 
     property bool windowOpen: false
+    property var previousActiveToplevel: ToplevelManager.activeToplevel
+    property var cardScreen: null
+    property bool autoPositioned: false
+    property real autoX: 0
+    property real autoY: 0
     property bool entered: false
     property bool contentEntered: false
     property real audioLevel: 0
@@ -443,6 +450,48 @@ BarWidget {
         ? Math.max(0, Math.min(1, (60 * Math.log(peak) / Math.LN10 + 45) / 30))
         : 0
       audioLevel = level > audioLevel ? level : audioLevel + (level - audioLevel) * 0.18
+    }
+
+    function moveToInactiveWindow(toplevel) {
+      if (!toplevel) return false
+
+      var hyprlandWindow = toplevel.HyprlandToplevel.handle
+      if (!hyprlandWindow) return false
+      var workspace = hyprlandWindow.workspace
+      var activeWorkspace = Hyprland.focusedWorkspace
+      if (workspace && activeWorkspace && workspace.id !== activeWorkspace.id) return false
+
+      var geometry = hyprlandWindow.lastIpcObject
+      var at = geometry ? geometry.at : null
+      var size = geometry ? geometry.size : null
+      if (!at || !size || at.length !== 2 || size.length !== 2) return false
+
+      var screens = toplevel.screens || []
+      var monitor = hyprlandWindow.monitor
+      var targetScreen = null
+      if (monitor) {
+        for (var i = 0; i < screens.length; i++) {
+          if (screens[i].name === monitor.name) {
+            targetScreen = screens[i]
+            break
+          }
+        }
+      }
+      if (!targetScreen && screens.length > 0) {
+        targetScreen = screens[0]
+        monitor = Hyprland.monitorFor(targetScreen)
+      }
+      if (!targetScreen || !monitor) return false
+
+      var x = Number(at[0]) - monitor.x + (Number(size[0]) - card.width) / 2
+      var y = Number(at[1]) - monitor.y + Style.space(16)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return false
+
+      cardScreen = targetScreen
+      autoX = Math.max(0, Math.min(Math.max(0, targetScreen.width - card.width), x))
+      autoY = Math.max(0, Math.min(Math.max(0, targetScreen.height - card.height), y))
+      autoPositioned = true
+      return true
     }
 
     function currentQueueSignature() {
@@ -875,6 +924,9 @@ BarWidget {
         if (!windowOpen) {
           windowOpen = true
           entered = false
+          previousActiveToplevel = ToplevelManager.activeToplevel
+          cardScreen = null
+          autoPositioned = false
         }
         if (contentRevealed && !entered) entranceTimer.restart()
         syncPlaybackPosition(true)
@@ -904,6 +956,16 @@ BarWidget {
       function onFloatingVisibleChanged() { floating.syncVisibility() }
       function onActivePlayerChanged() { floating.resetQueueForTrackChange() }
       function onLyricsSignatureChanged() { floating.requestLyrics(false) }
+    }
+
+    Connections {
+      target: ToplevelManager
+      function onActiveToplevelChanged() {
+        var next = ToplevelManager.activeToplevel
+        if (floating.windowOpen && floating.previousActiveToplevel !== next)
+          floating.moveToInactiveWindow(floating.previousActiveToplevel)
+        floating.previousActiveToplevel = next
+      }
     }
 
     Connections {
@@ -1282,11 +1344,13 @@ BarWidget {
       readonly property real persistedY: isPositioned
         ? Math.max(0, Math.min(Math.max(0, floating.height - height), savedY))
         : Style.space(48)
+      readonly property real displayedX: floating.autoPositioned ? floating.autoX : persistedX
+      readonly property real displayedY: floating.autoPositioned ? floating.autoY : persistedY
 
       width: Style.space(376)
       height: contentColumn.implicitHeight + pad * 2
-      x: drag.dragging ? drag.liveX : persistedX
-      y: drag.dragging ? drag.liveY : persistedY
+      x: drag.dragging ? drag.liveX : displayedX
+      y: drag.dragging ? drag.liveY : displayedY
       radius: Style.space(20)
       color: Util.alpha(Commons.Color.background, cardHover.hovered ? 0.985 : 0.965)
       border.width: 1
@@ -1302,6 +1366,10 @@ BarWidget {
         NumberAnimation { duration: Style.duration(floating.entered ? 220 : 140); easing.type: Easing.OutCubic }
       }
       Behavior on height {
+        NumberAnimation { duration: Style.duration(190); easing.type: Easing.OutCubic }
+      }
+      Behavior on x {
+        enabled: !drag.dragging
         NumberAnimation { duration: Style.duration(190); easing.type: Easing.OutCubic }
       }
       Behavior on y {
@@ -2731,11 +2799,14 @@ BarWidget {
             card.localCardY = liveY
             card.localPositioned = true
           }
+          floating.autoPositioned = false
         }
         onCanceled: dragging = false
         onDoubleClicked: {
           if (card.hasServicePos) root.mediaService.resetCardPosition()
           else card.localPositioned = false
+          floating.autoPositioned = false
+          floating.cardScreen = null
         }
       }
 
