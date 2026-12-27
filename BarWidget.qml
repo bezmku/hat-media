@@ -28,14 +28,24 @@ BarWidget {
   readonly property bool workspaceHasWindow: mediaService ? !!mediaService.workspaceHasWindow : true
   readonly property bool hiddenByUser: mediaService ? !!mediaService.hiddenByUser : false
   property bool localFloatingForced: false
+  property bool localExternalLyricsLookupEnabled: false
   readonly property bool hasServiceFloating: !!(mediaService && typeof mediaService.toggleFloating === "function")
+  readonly property bool hasServiceExternalLyricsPref: !!(mediaService
+    && typeof mediaService.setExternalLyricsLookupEnabled === "function")
   readonly property bool floatingForcedByUser: hasServiceFloating ? !!mediaService.floatingForcedByUser : localFloatingForced
+  readonly property bool externalLyricsLookupEnabled: hasServiceExternalLyricsPref
+    ? !!mediaService.externalLyricsLookupEnabled : localExternalLyricsLookupEnabled
   readonly property bool floatingVisible: hasMedia && !hiddenByUser
     && (!workspaceHasWindow || floatingForcedByUser)
 
   function toggleFloatingCard() {
     if (hasServiceFloating) mediaService.toggleFloating()
     else localFloatingForced = !localFloatingForced
+  }
+
+  function setExternalLyricsLookupEnabled(enabled) {
+    if (hasServiceExternalLyricsPref) mediaService.setExternalLyricsLookupEnabled(enabled)
+    else localExternalLyricsLookupEnabled = !!enabled
   }
 
   function adjustPlayerVolume(delta) {
@@ -414,6 +424,9 @@ BarWidget {
     property bool localLyricsShown: true
     readonly property bool hasServiceLyricsPref: !!(root.mediaService && typeof root.mediaService.setLyricsShown === "function")
     readonly property bool lyricsShown: hasServiceLyricsPref ? !!root.mediaService.lyricsShown : localLyricsShown
+    readonly property bool externalLyricsLookupEnabled: root.externalLyricsLookupEnabled
+    readonly property bool externalLyricsSettingVisible: externalLyricsLookupEnabled
+      || (!root.playerLyrics && !!root.lyricsQuery)
 
     property string externalLyrics: ""
     property var externalSyncedLyrics: []
@@ -442,7 +455,8 @@ BarWidget {
     readonly property bool hasSyncedLyrics: externalSyncedLyrics.length > 0
     readonly property bool lyricsHasContent: root.playerLyrics !== "" || externalLyrics !== "" || hasSyncedLyrics
     readonly property int lyricsPanelUnits: lyricsShown
-      ? (hasSyncedLyrics ? 216 : (lyricsHasContent || lyricsLoading || lyricsErrorKey !== "" ? 168 : 96))
+      ? (hasSyncedLyrics ? 216 : (lyricsHasContent || lyricsLoading || lyricsErrorKey !== ""
+        || externalLyricsSettingVisible ? 168 : 96))
       : 0
 
     function updateAudioLevel(peak) {
@@ -450,6 +464,29 @@ BarWidget {
         ? Math.max(0, Math.min(1, (60 * Math.log(peak) / Math.LN10 + 45) / 30))
         : 0
       audioLevel = level > audioLevel ? level : audioLevel + (level - audioLevel) * 0.18
+    }
+
+    function canLookupExternalLyrics() {
+      return externalLyricsLookupEnabled && root.floatingVisible && windowOpen && lyricsShown
+    }
+
+    function stopExternalLyricsLookup(clearResults) {
+      lyricsRequestTimer.stop()
+      lyricsRefreshTimer.stop()
+      lyricsRetryTimer.stop()
+      if (lyricsProcess.running) lyricsProcess.running = false
+      lyricsPendingSignature = ""
+      lyricsLoading = false
+      lyricsRetryCount = 0
+      if (!clearResults) return
+      externalLyrics = ""
+      externalSyncedLyrics = []
+      lyricLineIndex = -1
+      lyricsLoadedSignature = ""
+      lyricsErrorKey = ""
+      lyricsSourceLabel = ""
+      lyricsMatchIndex = 0
+      lyricsMatchCount = 0
     }
 
     function moveToInactiveWindow(toplevel) {
@@ -541,14 +578,16 @@ BarWidget {
       lyricsRetryTimer.stop()
 
       // Avoid wiping an active lookup that already started for the new signature.
-      if (lyricsProcess.running && lyricsPendingSignature === root.lyricsSignature && root.lyricsSignature !== "") {
+      if (canLookupExternalLyrics() && lyricsProcess.running
+          && lyricsPendingSignature === root.lyricsSignature && root.lyricsSignature !== "") {
         lyricsLoading = true
         return
       }
+      if (lyricsProcess.running) lyricsProcess.running = false
       lyricsPendingSignature = ""
       lyricsLoading = false
       lyricsRequestTimer.stop()
-      if (lyricsShown) lyricsRefreshTimer.restart()
+      if (canLookupExternalLyrics()) lyricsRefreshTimer.restart()
     }
 
     function syncPlaybackPosition(forceSeek) {
@@ -647,6 +686,7 @@ BarWidget {
     }
 
     function cycleLyricsMatch() {
+      if (!canLookupExternalLyrics()) return
       if (lyricsMatchCount <= 1 && lyricsProcess.running) return
       lyricsMatchIndex = lyricsMatchCount > 0 ? (lyricsMatchIndex + 1) % lyricsMatchCount : lyricsMatchIndex + 1
       lyricsRetryCount = 0
@@ -660,6 +700,7 @@ BarWidget {
     }
 
     function retryLyricsNow() {
+      if (!canLookupExternalLyrics()) return
       lyricsRetryCount = 0
       lyricsMatchIndex = 0
       lyricsRetryTimer.stop()
@@ -672,7 +713,10 @@ BarWidget {
     }
 
     function requestLyrics(force) {
-      if (!lyricsShown) return
+      if (!root.floatingVisible || !windowOpen || !lyricsShown) {
+        stopExternalLyricsLookup(false)
+        return
+      }
       if (root.playerLyrics) {
         externalLyrics = ""
         externalSyncedLyrics = []
@@ -701,6 +745,11 @@ BarWidget {
         lyricsRetryCount = 0
         lyricsRetryTimer.stop()
         if (lyricsProcess.running) lyricsProcess.running = false
+        return
+      }
+      if (!externalLyricsLookupEnabled) {
+        stopExternalLyricsLookup(false)
+        lyricsErrorKey = ""
         return
       }
       if (!force && root.lyricsSignature === lyricsLoadedSignature) {
@@ -936,6 +985,7 @@ BarWidget {
       }
 
       sourceSwitcherOpen = false
+      stopExternalLyricsLookup(false)
       entranceTimer.stop()
       entered = false
       if (windowOpen && !exitTimer.running) exitTimer.start()
@@ -949,13 +999,20 @@ BarWidget {
         contentEntered = false
       }
     }
-    onLyricsShownChanged: if (lyricsShown) requestLyrics(false)
+    onLyricsShownChanged: {
+      if (lyricsShown) requestLyrics(false)
+      else stopExternalLyricsLookup(false)
+    }
 
     Connections {
       target: root
       function onFloatingVisibleChanged() { floating.syncVisibility() }
       function onActivePlayerChanged() { floating.resetQueueForTrackChange() }
       function onLyricsSignatureChanged() { floating.requestLyrics(false) }
+      function onExternalLyricsLookupEnabledChanged() {
+        if (root.externalLyricsLookupEnabled) floating.requestLyrics(false)
+        else floating.stopExternalLyricsLookup(true)
+      }
     }
 
     Connections {
@@ -1055,6 +1112,10 @@ BarWidget {
       interval: 12000
       onTriggered: {
         if (!lyricsProcess.running) return
+        if (!floating.canLookupExternalLyrics()) {
+          floating.stopExternalLyricsLookup(false)
+          return
+        }
         lyricsProcess.running = false
         if (floating.lyricsPendingSignature === root.lyricsSignature) {
           floating.lyricsPendingSignature = ""
@@ -1223,6 +1284,10 @@ BarWidget {
       stderr: StdioCollector { id: lyricsError; waitForEnd: true }
       onExited: function(exitCode) {
         lyricsRequestTimer.stop()
+        if (!floating.canLookupExternalLyrics()) {
+          floating.stopExternalLyricsLookup(false)
+          return
+        }
         var signature = floating.lyricsPendingSignature
         if (!signature || signature !== root.lyricsSignature) {
           floating.lyricsPendingSignature = ""
@@ -2206,7 +2271,8 @@ BarWidget {
                 }
 
                 Rectangle {
-                  visible: !root.playerLyrics && root.lyricsQuery !== null && lyricsHover.hovered && !root.lyricsLoading
+                  visible: !root.playerLyrics && floating.externalLyricsLookupEnabled
+                    && root.lyricsQuery !== null && lyricsHover.hovered && !root.lyricsLoading
                   width: matchText.implicitWidth + Style.space(10)
                   height: Style.space(18)
                   radius: Style.space(6)
@@ -2233,7 +2299,7 @@ BarWidget {
                 }
 
                 Rectangle {
-                  visible: !root.playerLyrics && lyricsHover.hovered
+                  visible: !root.playerLyrics && floating.externalLyricsLookupEnabled && lyricsHover.hovered
                   width: Style.space(20); height: Style.space(18); radius: Style.space(6)
                   color: retryArea.containsMouse ? Util.alpha(Commons.Color.foreground, 0.10) : "transparent"
                   Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "󰑓"; color: Util.alpha(Commons.Color.foreground, 0.72); font.family: root.fontFamily; font.pixelSize: Style.font.caption }
@@ -2255,7 +2321,8 @@ BarWidget {
             Item {
               id: lyricsViewport
               width: parent.width
-              height: parent.height - Style.space(28)
+              height: Math.max(0, parent.height - Style.space(28)
+                - (externalLyricsConsent.visible ? externalLyricsConsent.height + parent.spacing : 0))
               clip: true
 
               ListView {
@@ -2448,6 +2515,58 @@ BarWidget {
                       lineHeight: 1.38
                     }
                   }
+                }
+              }
+            }
+
+            Row {
+              id: externalLyricsConsent
+              width: parent.width
+              visible: floating.externalLyricsSettingVisible
+              spacing: Style.space(8)
+              height: visible ? Math.max(Style.space(38), externalLyricsNotice.implicitHeight) : 0
+
+              Text {
+                id: externalLyricsNotice
+                width: parent.width - externalLyricsToggle.width - parent.spacing
+                textFormat: Text.PlainText
+                text: strings.t("lyrics.externalNotice")
+                color: Util.alpha(Commons.Color.foreground, 0.68)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.Wrap
+                verticalAlignment: Text.AlignVCenter
+              }
+
+              Rectangle {
+                id: externalLyricsToggle
+                width: Math.max(Style.space(94), externalLyricsToggleText.implicitWidth + Style.space(18))
+                height: Style.space(28)
+                radius: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                color: externalLyricsToggleArea.containsMouse
+                  ? Util.alpha(root.accent, 0.24) : Util.alpha(root.accent, 0.12)
+                border.width: 1
+                border.color: Util.alpha(root.accent, 0.36)
+
+                Text {
+                  id: externalLyricsToggleText
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: floating.externalLyricsLookupEnabled
+                    ? strings.t("lyrics.externalDisable") : strings.t("lyrics.externalEnable")
+                  color: Util.alpha(Commons.Color.foreground, 0.88)
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+
+                MouseArea {
+                  id: externalLyricsToggleArea
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.setExternalLyricsLookupEnabled(!floating.externalLyricsLookupEnabled)
                 }
               }
             }

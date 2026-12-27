@@ -26,6 +26,7 @@ Item {
   property real cardX: 0
   property real cardY: 0
   property bool lyricsShown: true
+  property bool externalLyricsLookupEnabled: false
 
   readonly property bool workspaceHasWindow: ToplevelManager.activeToplevel !== null
 
@@ -96,6 +97,11 @@ Item {
     scheduleSaveUiState()
   }
 
+  function setExternalLyricsLookupEnabled(enabled) {
+    externalLyricsLookupEnabled = !!enabled
+    scheduleSaveUiState()
+  }
+
   function loadUiState(raw) {
     uiStateLoaded = true
     var text = String(raw || "").trim()
@@ -107,6 +113,8 @@ Item {
       if (Number.isFinite(Number(data.cardX)) && Number(data.cardX) >= 0) cardX = Number(data.cardX)
       if (Number.isFinite(Number(data.cardY)) && Number(data.cardY) >= 0) cardY = Number(data.cardY)
       if (typeof data.lyricsShown === "boolean") lyricsShown = data.lyricsShown
+      if (typeof data.externalLyricsLookupEnabled === "boolean")
+        externalLyricsLookupEnabled = data.externalLyricsLookupEnabled
     } catch (e) {
       // Ignore corrupt UI state file and fall back to defaults.
     }
@@ -119,7 +127,8 @@ Item {
       cardPositioned: cardPositioned,
       cardX: cardX,
       cardY: cardY,
-      lyricsShown: lyricsShown
+      lyricsShown: lyricsShown,
+      externalLyricsLookupEnabled: externalLyricsLookupEnabled
     }) + "\n")
   }
 

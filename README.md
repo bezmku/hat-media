@@ -10,8 +10,11 @@ The floating card includes animated playback visuals, album/video artwork, and
 an interactive preview of the next three queue items for supported players.
 Selecting an item keeps the source queue context: Spotify advances through its
 current queue, and YouTube opens the selected item in its original Mix. Lyrics
-come from player metadata when available; otherwise the widget fetches them from
-[LRCLIB](https://lrclib.net) (no account needed) when you open the lyrics panel.
+come from player metadata when available. External lookups through
+[LRCLIB](https://lrclib.net) are off by default; enable them from the lyrics
+panel. When enabled, the track title, artist, album, and duration are sent to
+LRCLIB to find a match. The setting persists and can be disabled from the same
+panel. Player-provided lyrics do not require external lookup.
 
 ## Requirements
 
@@ -110,8 +113,11 @@ Premium and an active Spotify playback device.
 - **Source pill:** click the player badge in the card header to switch between active players.
 - **Progress bar & synced lyrics:** drag the progress bar or click a synced lyric line to seek when supported by the player.
 - **Hover the card:** expand the current player's queue.
-- **Lyrics button:** show lyrics from the player, or fetch from LRCLIB if the
-  player doesn't expose them. Hover the lyrics header to adjust/save per-track timing offsets or cycle alternate LRCLIB matches.
+- **Lyrics button:** show lyrics from the player, or enable LRCLIB lookup if the
+  player doesn't expose them. External lookup is off by default; when enabled,
+  track title, artist, album, and duration are sent to LRCLIB only while the
+  lyrics panel is open. Hover the lyrics header to adjust/save per-track timing
+  offsets or cycle alternate LRCLIB matches.
 - **Hide button:** hide the widget; use its bar icon to show it again.
 
 Spotify's queue is fetched once per track and again only when the current track
