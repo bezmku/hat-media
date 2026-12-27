@@ -404,6 +404,7 @@ BarWidget {
     property var previousActiveToplevel: ToplevelManager.activeToplevel
     property var cardScreen: null
     property bool autoPositioned: false
+    property var autoPositionedToplevel: null
     property real autoX: 0
     property real autoY: 0
     property bool entered: false
@@ -528,6 +529,7 @@ BarWidget {
       autoX = Math.max(0, Math.min(Math.max(0, targetScreen.width - card.width), x))
       autoY = Math.max(0, Math.min(Math.max(0, targetScreen.height - card.height), y))
       autoPositioned = true
+      autoPositionedToplevel = toplevel
       return true
     }
 
@@ -976,6 +978,7 @@ BarWidget {
           previousActiveToplevel = ToplevelManager.activeToplevel
           cardScreen = null
           autoPositioned = false
+          autoPositionedToplevel = null
         }
         if (contentRevealed && !entered) entranceTimer.restart()
         syncPlaybackPosition(true)
@@ -1019,7 +1022,10 @@ BarWidget {
       target: ToplevelManager
       function onActiveToplevelChanged() {
         var next = ToplevelManager.activeToplevel
-        if (floating.windowOpen && floating.previousActiveToplevel !== next)
+        // Keep the card reachable when pointer focus enters the window it overlays.
+        var cardWindowActivated = floating.autoPositioned
+          && next === floating.autoPositionedToplevel
+        if (floating.windowOpen && floating.previousActiveToplevel !== next && !cardWindowActivated)
           floating.moveToInactiveWindow(floating.previousActiveToplevel)
         floating.previousActiveToplevel = next
       }
@@ -2919,12 +2925,14 @@ BarWidget {
             card.localPositioned = true
           }
           floating.autoPositioned = false
+          floating.autoPositionedToplevel = null
         }
         onCanceled: dragging = false
         onDoubleClicked: {
           if (card.hasServicePos) root.mediaService.resetCardPosition()
           else card.localPositioned = false
           floating.autoPositioned = false
+          floating.autoPositionedToplevel = null
           floating.cardScreen = null
         }
       }

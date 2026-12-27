@@ -5,6 +5,8 @@ when the active workspace has a window, and shows a draggable floating card
 when the workspace is empty. The card can also be toggled over open windows by
 right-clicking the bar widget. When shown over windows, it moves to the top
 center of the window that just lost focus as you switch between windows.
+If the window under the card becomes active, it stays in place so the pointer
+can reach it; following resumes on the next window switch.
 
 The floating card includes animated playback visuals, album/video artwork, and
 an interactive preview of the next three queue items for supported players.
