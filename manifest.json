@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hat.media",
   "name": "My Media",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "author": "bezmku",
   "description": "A floating media widget with queue previews, lyrics, and a focus-following overlay",
   "kinds": [

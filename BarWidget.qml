@@ -539,7 +539,6 @@ BarWidget {
         pendingInactiveToplevel = null
         return
       }
-      if (cardHover.hovered) return
       var toplevel = pendingInactiveToplevel
       pendingInactiveToplevel = null
       if (toplevel && toplevel !== ToplevelManager.activeToplevel)
@@ -2910,12 +2909,8 @@ BarWidget {
       HoverHandler {
         id: cardHover
         onHoveredChanged: {
-          if (hovered) {
-            focusMoveTimer.stop()
-            floating.requestQueue()
-          }
+          if (hovered) floating.requestQueue()
           else {
-            if (floating.pendingInactiveToplevel) focusMoveTimer.restart()
             if (floating.queuePendingSignature === floating.currentQueueSignature()) {
               floating.queueLoading = false
               queueLoadingTimer.stop()
