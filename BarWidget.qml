@@ -404,7 +404,7 @@ BarWidget {
     property var previousActiveToplevel: ToplevelManager.activeToplevel
     property var cardScreen: null
     property bool autoPositioned: false
-    property var autoPositionedToplevel: null
+    property var pendingInactiveToplevel: null
     property real autoX: 0
     property real autoY: 0
     property bool entered: false
@@ -426,8 +426,6 @@ BarWidget {
     readonly property bool hasServiceLyricsPref: !!(root.mediaService && typeof root.mediaService.setLyricsShown === "function")
     readonly property bool lyricsShown: hasServiceLyricsPref ? !!root.mediaService.lyricsShown : localLyricsShown
     readonly property bool externalLyricsLookupEnabled: root.externalLyricsLookupEnabled
-    readonly property bool externalLyricsSettingVisible: externalLyricsLookupEnabled
-      || (!root.playerLyrics && !!root.lyricsQuery)
 
     property string externalLyrics: ""
     property var externalSyncedLyrics: []
@@ -456,8 +454,7 @@ BarWidget {
     readonly property bool hasSyncedLyrics: externalSyncedLyrics.length > 0
     readonly property bool lyricsHasContent: root.playerLyrics !== "" || externalLyrics !== "" || hasSyncedLyrics
     readonly property int lyricsPanelUnits: lyricsShown
-      ? (hasSyncedLyrics ? 216 : (lyricsHasContent || lyricsLoading || lyricsErrorKey !== ""
-        || externalLyricsSettingVisible ? 168 : 96))
+      ? (hasSyncedLyrics ? 216 : (lyricsHasContent || lyricsLoading || lyricsErrorKey !== "" ? 168 : 96))
       : 0
 
     function updateAudioLevel(peak) {
@@ -529,8 +526,24 @@ BarWidget {
       autoX = Math.max(0, Math.min(Math.max(0, targetScreen.width - card.width), x))
       autoY = Math.max(0, Math.min(Math.max(0, targetScreen.height - card.height), y))
       autoPositioned = true
-      autoPositionedToplevel = toplevel
       return true
+    }
+
+    function scheduleAutoPosition(toplevel) {
+      pendingInactiveToplevel = toplevel
+      focusMoveTimer.restart()
+    }
+
+    function applyPendingAutoPosition() {
+      if (!root.floatingVisible || !windowOpen) {
+        pendingInactiveToplevel = null
+        return
+      }
+      if (cardHover.hovered) return
+      var toplevel = pendingInactiveToplevel
+      pendingInactiveToplevel = null
+      if (toplevel && toplevel !== ToplevelManager.activeToplevel)
+        moveToInactiveWindow(toplevel)
     }
 
     function currentQueueSignature() {
@@ -978,7 +991,8 @@ BarWidget {
           previousActiveToplevel = ToplevelManager.activeToplevel
           cardScreen = null
           autoPositioned = false
-          autoPositionedToplevel = null
+          pendingInactiveToplevel = null
+          focusMoveTimer.stop()
         }
         if (contentRevealed && !entered) entranceTimer.restart()
         syncPlaybackPosition(true)
@@ -988,6 +1002,8 @@ BarWidget {
       }
 
       sourceSwitcherOpen = false
+      focusMoveTimer.stop()
+      pendingInactiveToplevel = null
       stopExternalLyricsLookup(false)
       entranceTimer.stop()
       entered = false
@@ -1022,11 +1038,8 @@ BarWidget {
       target: ToplevelManager
       function onActiveToplevelChanged() {
         var next = ToplevelManager.activeToplevel
-        // Keep the card reachable when pointer focus enters the window it overlays.
-        var cardWindowActivated = floating.autoPositioned
-          && next === floating.autoPositionedToplevel
-        if (floating.windowOpen && floating.previousActiveToplevel !== next && !cardWindowActivated)
-          floating.moveToInactiveWindow(floating.previousActiveToplevel)
+        if (floating.windowOpen && floating.previousActiveToplevel !== next)
+          floating.scheduleAutoPosition(floating.previousActiveToplevel)
         floating.previousActiveToplevel = next
       }
     }
@@ -1111,6 +1124,12 @@ BarWidget {
       id: exitTimer
       interval: Style.duration(150)
       onTriggered: if (!root.floatingVisible) floating.windowOpen = false
+    }
+
+    Timer {
+      id: focusMoveTimer
+      interval: 500
+      onTriggered: floating.applyPendingAutoPosition()
     }
 
     Timer {
@@ -1603,8 +1622,13 @@ BarWidget {
               fontFamily: root.fontFamily
               fontPixelSize: Style.font.body
               canAct: true
-              prominent: floating.lyricsShown
+              prominent: floating.lyricsShown || floating.externalLyricsLookupEnabled
+              rightClickEnabled: true
+              tooltipText: floating.externalLyricsLookupEnabled
+                ? strings.t("lyrics.externalLookupEnabledHint")
+                : strings.t("lyrics.externalLookupDisabledHint")
               revealed: true
+              onRightClicked: root.setExternalLyricsLookupEnabled(!floating.externalLyricsLookupEnabled)
               onClicked: {
                 if (floating.hasServiceLyricsPref) root.mediaService.setLyricsShown(!floating.lyricsShown)
                 else floating.localLyricsShown = !floating.localLyricsShown
@@ -2327,8 +2351,7 @@ BarWidget {
             Item {
               id: lyricsViewport
               width: parent.width
-              height: Math.max(0, parent.height - Style.space(28)
-                - (externalLyricsConsent.visible ? externalLyricsConsent.height + parent.spacing : 0))
+              height: parent.height - Style.space(28)
               clip: true
 
               ListView {
@@ -2525,57 +2548,6 @@ BarWidget {
               }
             }
 
-            Row {
-              id: externalLyricsConsent
-              width: parent.width
-              visible: floating.externalLyricsSettingVisible
-              spacing: Style.space(8)
-              height: visible ? Math.max(Style.space(38), externalLyricsNotice.implicitHeight) : 0
-
-              Text {
-                id: externalLyricsNotice
-                width: parent.width - externalLyricsToggle.width - parent.spacing
-                textFormat: Text.PlainText
-                text: strings.t("lyrics.externalNotice")
-                color: Util.alpha(Commons.Color.foreground, 0.68)
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-                wrapMode: Text.Wrap
-                verticalAlignment: Text.AlignVCenter
-              }
-
-              Rectangle {
-                id: externalLyricsToggle
-                width: Math.max(Style.space(94), externalLyricsToggleText.implicitWidth + Style.space(18))
-                height: Style.space(28)
-                radius: Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-                color: externalLyricsToggleArea.containsMouse
-                  ? Util.alpha(root.accent, 0.24) : Util.alpha(root.accent, 0.12)
-                border.width: 1
-                border.color: Util.alpha(root.accent, 0.36)
-
-                Text {
-                  id: externalLyricsToggleText
-                  anchors.centerIn: parent
-                  textFormat: Text.PlainText
-                  text: floating.externalLyricsLookupEnabled
-                    ? strings.t("lyrics.externalDisable") : strings.t("lyrics.externalEnable")
-                  color: Util.alpha(Commons.Color.foreground, 0.88)
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  font.bold: true
-                }
-
-                MouseArea {
-                  id: externalLyricsToggleArea
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.setExternalLyricsLookupEnabled(!floating.externalLyricsLookupEnabled)
-                }
-              }
-            }
           }
         }
 
@@ -2925,14 +2897,12 @@ BarWidget {
             card.localPositioned = true
           }
           floating.autoPositioned = false
-          floating.autoPositionedToplevel = null
         }
         onCanceled: dragging = false
         onDoubleClicked: {
           if (card.hasServicePos) root.mediaService.resetCardPosition()
           else card.localPositioned = false
           floating.autoPositioned = false
-          floating.autoPositionedToplevel = null
           floating.cardScreen = null
         }
       }
@@ -2940,8 +2910,12 @@ BarWidget {
       HoverHandler {
         id: cardHover
         onHoveredChanged: {
-          if (hovered) floating.requestQueue()
+          if (hovered) {
+            focusMoveTimer.stop()
+            floating.requestQueue()
+          }
           else {
+            if (floating.pendingInactiveToplevel) focusMoveTimer.restart()
             if (floating.queuePendingSignature === floating.currentQueueSignature()) {
               floating.queueLoading = false
               queueLoadingTimer.stop()

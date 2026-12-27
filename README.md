@@ -4,9 +4,8 @@ A media widget for the Omarchy shell. It keeps playback controls in the bar
 when the active workspace has a window, and shows a draggable floating card
 when the workspace is empty. The card can also be toggled over open windows by
 right-clicking the bar widget. When shown over windows, it moves to the top
-center of the window that just lost focus as you switch between windows.
-If the window under the card becomes active, it stays in place so the pointer
-can reach it; following resumes on the next window switch.
+center of the window that just lost focus after a 500ms delay. Hovering the
+card pauses a pending move until the pointer leaves it.
 
 The floating card includes animated playback visuals, album/video artwork, and
 an interactive preview of the next three queue items for supported players.
@@ -14,9 +13,10 @@ Selecting an item keeps the source queue context: Spotify advances through its
 current queue, and YouTube opens the selected item in its original Mix. Lyrics
 come from player metadata when available. External lookups through
 [LRCLIB](https://lrclib.net) are off by default; enable them from the lyrics
-panel. When enabled, the track title, artist, album, and duration are sent to
-LRCLIB to find a match. The setting persists and can be disabled from the same
-panel. Player-provided lyrics do not require external lookup.
+icon in the floating card header. Left-click still shows or hides lyrics;
+right-click toggles LRCLIB lookup. The icon tooltip discloses that track title,
+artist, album, and duration are sent to LRCLIB when lookup is enabled. The
+setting persists. Player-provided lyrics do not require external lookup.
 
 ## Requirements
 
@@ -115,11 +115,11 @@ Premium and an active Spotify playback device.
 - **Source pill:** click the player badge in the card header to switch between active players.
 - **Progress bar & synced lyrics:** drag the progress bar or click a synced lyric line to seek when supported by the player.
 - **Hover the card:** expand the current player's queue.
-- **Lyrics button:** show lyrics from the player, or enable LRCLIB lookup if the
-  player doesn't expose them. External lookup is off by default; when enabled,
-  track title, artist, album, and duration are sent to LRCLIB only while the
-  lyrics panel is open. Hover the lyrics header to adjust/save per-track timing
-  offsets or cycle alternate LRCLIB matches.
+- **Lyrics button:** left-click to show/hide lyrics; right-click to toggle
+  external LRCLIB lookup. Lookup is off by default and, when enabled, sends
+  track title, artist, album, and duration to LRCLIB only while the card and
+  lyrics panel are open. Hover the lyrics header to adjust/save per-track
+  timing offsets or cycle alternate LRCLIB matches.
 - **Hide button:** hide the widget; use its bar icon to show it again.
 
 Spotify's queue is fetched once per track and again only when the current track

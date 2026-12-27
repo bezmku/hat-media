@@ -12,9 +12,12 @@ Item {
   property bool canAct: true
   property bool prominent: false
   property bool revealed: false
+  property bool rightClickEnabled: false
+  property string tooltipText: ""
   property string fontFamily: Style.font.family
   property int fontPixelSize: Style.font.body
   signal clicked()
+  signal rightClicked()
 
   width: 24
   height: 24
@@ -48,8 +51,20 @@ Item {
   MouseArea {
     id: mouse
     anchors.fill: parent
+    acceptedButtons: Qt.LeftButton | (btn.rightClickEnabled ? Qt.RightButton : Qt.NoButton)
     hoverEnabled: true
     cursorShape: btn.canAct ? Qt.PointingHandCursor : Qt.ArrowCursor
-    onClicked: if (btn.canAct) btn.clicked()
+    onClicked: function(mouse) {
+      if (!btn.canAct) return
+      if (mouse.button === Qt.RightButton) btn.rightClicked()
+      else btn.clicked()
+    }
+
+    PanelToolTip {
+      width: Style.space(320)
+      visible: mouse.containsMouse && btn.tooltipText !== ""
+      text: btn.tooltipText
+      fontFamily: btn.fontFamily
+    }
   }
 }
