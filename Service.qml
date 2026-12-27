@@ -356,7 +356,9 @@ Item {
   }
 
   function selectActivePlayer() {
-    var preferred = null
+    var preferred = MediaModel.preferredPlayer(players, preferredPlayerKey)
+    if (preferred) return preferred
+
     var trackPlayer = null
     var trackProxy = null
     var streamPlayer = null
@@ -371,8 +373,6 @@ Item {
       if (!p) continue
 
       var proxy = isProxyPlayer(p)
-
-      if (preferredPlayerKey && playerKey(p) === preferredPlayerKey && hasMetadata(p)) preferred = p
 
       if (playerHasPlaybackStream(p)) {
         if (!proxy && !streamPlayer) streamPlayer = p
@@ -389,10 +389,8 @@ Item {
       }
     }
 
-    if (preferred && preferred.isPlaying) return preferred
     var streamCandidate = streamPlayer || streamProxy
-    var streamPreferred = preferred && playerHasPlaybackStream(preferred) ? preferred : null
-    return oldestPlayingPlayer(true) || oldestPlayingPlayer(false) || streamPreferred || streamCandidate || preferred || trackPlayer || trackProxy || controllablePlayer || controllableProxy || identityPlayer || identityProxy || null
+    return oldestPlayingPlayer(true) || oldestPlayingPlayer(false) || streamCandidate || trackPlayer || trackProxy || controllablePlayer || controllableProxy || identityPlayer || identityProxy || null
   }
 
   function labelFor(player) {
@@ -451,7 +449,10 @@ Item {
   function selectPlayer(key) {
     var player = playerForKey(key)
     if (!player || !hasMetadata(player)) return false
+    var current = activePlayer
+    var changed = playerKey(current) !== playerKey(player)
     preferredPlayerKey = playerKey(player)
+    if (changed && current && current.isPlaying) pausePlayer(current)
     return true
   }
 
@@ -499,10 +500,9 @@ Item {
 
     preferredPlayerKey = nextKey
 
-    if (transferPlayback && currentWasPlaying && next && nextKey !== currentKey) {
-      var nextWasPlaying = next.isPlaying
-      var nextStarted = nextWasPlaying || playPlayer(next)
-      if (nextStarted) pausePlayer(current)
+    if (currentWasPlaying && next && nextKey !== currentKey) {
+      if (transferPlayback && !next.isPlaying) playPlayer(next)
+      pausePlayer(current)
     }
 
     if (showFeedback !== false) Qt.callLater(function() {

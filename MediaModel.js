@@ -323,6 +323,15 @@ function playerKey(player) {
   return String(player.dbusName || player.desktopEntry || player.identity || "")
 }
 
+function preferredPlayer(players, key) {
+  if (!key) return null
+  for (var i = 0; i < players.length; i++) {
+    var player = players[i]
+    if (playerKey(player) === key && hasMetadata(player)) return player
+  }
+  return null
+}
+
 function trackSignature(player) {
   if (!player) return ""
   return [
@@ -642,6 +651,7 @@ if (typeof module !== "undefined") {
     playbackStreamForPlayer: playbackStreamForPlayer,
     playerHasPlaybackStream: playerHasPlaybackStream,
     playerKey: playerKey,
+    preferredPlayer: preferredPlayer,
     parseMprisTrackIds: parseMprisTrackIds,
     parseMprisQueueMetadata: parseMprisQueueMetadata,
     isChromiumPlayer: isChromiumPlayer,

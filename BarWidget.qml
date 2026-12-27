@@ -2329,7 +2329,7 @@ BarWidget {
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignLeft
                     font.family: root.fontFamily
-                    font.pixelSize: Style.font.body + 2
+                    font.pixelSize: Style.font.body + 4
                     font.bold: lyricLine.active
                     color: lyricLine.active ? Commons.Color.foreground
                       : (lyricLine.passed ? Util.alpha(Commons.Color.foreground, 0.34)
@@ -2442,7 +2442,7 @@ BarWidget {
                           : strings.t("lyrics.unavailable"))
                       color: Util.alpha(Commons.Color.foreground, root.lyrics ? 0.88 : 0.58)
                       font.family: root.fontFamily
-                      font.pixelSize: root.lyrics ? (Style.font.body + 1) : Style.font.body
+                      font.pixelSize: root.lyrics ? (Style.font.body + 3) : Style.font.body
                       wrapMode: Text.Wrap
                       horizontalAlignment: root.lyrics ? Text.AlignLeft : Text.AlignHCenter
                       lineHeight: 1.38

@@ -147,3 +147,14 @@ assert.equal(parsedLyrics.matchCount, 3)
 
 assert.equal(MediaModel.playerDisplayName({ desktopEntry: "spotify", identity: "Spotify" }), "Spotify")
 assert.equal(MediaModel.playerKind({ desktopEntry: "chromium" }), "chromium")
+
+const pausedPlayer = {
+  dbusName: "org.mpris.MediaPlayer2.paused",
+  trackTitle: "Paused track",
+  isPlaying: false
+}
+assert.equal(MediaModel.preferredPlayer(
+  [pausedPlayer, { dbusName: "org.mpris.MediaPlayer2.playing", trackTitle: "Playing track", isPlaying: true }],
+  pausedPlayer.dbusName
+), pausedPlayer)
+assert.equal(MediaModel.preferredPlayer([pausedPlayer], "missing"), null)
